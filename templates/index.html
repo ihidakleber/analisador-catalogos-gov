@@ -32,6 +32,15 @@
         <header class="text-center mb-8">
             <h1 class="text-4xl md:text-5xl font-bold text-white mb-2">Analisador de Preços de Serviços</h1>
             <p class="text-lg text-gray-400">Pesquise por nome ou código do serviço para ver estatísticas de preços praticados.</p>
+            
+            <!-- SEÇÃO DE NAVEGAÇÃO ADICIONADA -->
+            <div class="mt-4 text-center space-x-4 text-lg">
+                <a href="/visualize" class="text-blue-400 hover:underline">Explorador de Catálogo</a>
+                <span class="text-gray-600">|</span>
+                <a href="/inspect" class="text-blue-400 hover:underline">Ferramenta de Inspeção</a>
+            </div>
+            <!-- FIM DA SEÇÃO ADICIONADA -->
+
         </header>
 
         <main>
@@ -44,6 +53,7 @@
         </main>
     </div>
 
+    <!-- O JavaScript permanece o mesmo -->
     <script>
         const searchInput = document.getElementById('searchInput');
         const resultsContainer = document.getElementById('resultsContainer');
@@ -94,7 +104,6 @@
                 </div>
             `).join('');
 
-            // Adiciona os event listeners para os novos acordeões
             document.querySelectorAll('.accordion-header').forEach(header => {
                 header.addEventListener('click', handleAccordionClick);
             });
@@ -105,7 +114,6 @@
             const content = accordionItem.querySelector('.accordion-content');
             const icon = accordionItem.querySelector('.accordion-header span');
             const serviceId = accordionItem.dataset.serviceId;
-
             const isOpen = content.style.maxHeight;
 
             if (isOpen) {
@@ -113,21 +121,16 @@
                 icon.style.transform = 'rotate(0deg)';
             } else {
                 icon.style.transform = 'rotate(45deg)';
-                // Se os dados ainda não foram carregados, busca e constrói o conteúdo
                 if (!accordionItem.dataset.loaded) {
                     content.innerHTML = `<p class="text-gray-400 italic py-4">Calculando estatísticas, isso pode levar um momento...</p>`;
                     content.style.maxHeight = content.scrollHeight + "px";
-
                     try {
                         const response = await fetch(`/api/price_stats/${serviceId}`);
                         if (!response.ok) throw new Error((await response.json()).error);
-                        
                         const data = await response.json();
-                        accordionItem.dataset.statsData = JSON.stringify(data); // Armazena os dados
+                        accordionItem.dataset.statsData = JSON.stringify(data);
                         accordionItem.dataset.loaded = "true";
-                        
                         renderStats(content, data.stats);
-
                     } catch (error) {
                         content.innerHTML = `<p class="text-red-400 py-4">${error.message || 'Falha ao buscar dados de preço.'}</p>`;
                     }
@@ -139,11 +142,11 @@
         function renderStats(contentElement, stats) {
             contentElement.innerHTML = `
                 <div class="stats-grid grid grid-cols-2 md:grid-cols-3 gap-4 border-t border-slate-700 pt-4">
-                    <div class="p-3 bg-slate-700 rounded-md"><p class="text-sm text-gray-400">Preço Médio (μ)</p><p class="text-xl font-bold">${stats.mean}</p></div>
-                    <div class="p-3 bg-slate-700 rounded-md"><p class="text-sm text-gray-400">Preço Mediano</p><p class="text-xl font-bold">${stats.median}</p></div>
+                    <div class="p-3 bg-slate-700 rounded-md"><p class="text-sm text-gray-400">Preço Médio</p><p class="text-xl font-bold">${stats.mean}</p></div>
+                    <div class="p-3 bg-slate-700 rounded-md"><p class="text-sm text-gray-400">Preço Mediano (Típico)</p><p class="text-xl font-bold">${stats.median}</p></div>
                     <div class="p-3 bg-slate-700 rounded-md"><p class="text-sm text-gray-400">Nº de Compras</p><p class="text-xl font-bold">${stats.count}</p></div>
-                    <div class="p-3 bg-slate-900 rounded-md"><p class="text-sm text-gray-400">Limite Inferior (μ-σ)</p><p class="text-lg font-semibold">${stats.limit_inf}</p></div>
-                    <div class="p-3 bg-slate-900 rounded-md"><p class="text-sm text-gray-400">Limite Superior (μ+σ)</p><p class="text-lg font-semibold">${stats.limit_sup}</p></div>
+                    <div class="p-3 bg-slate-900 rounded-md"><p class="text-sm text-gray-400">Limite Inferior (IQR)</p><p class="text-lg font-semibold">${stats.limit_inf}</p></div>
+                    <div class="p-3 bg-slate-900 rounded-md"><p class="text-sm text-gray-400">Limite Superior (IQR)</p><p class="text-lg font-semibold">${stats.limit_sup}</p></div>
                 </div>
                 <button class="show-details-btn mt-4 text-blue-400 hover:underline">Ver Mais Informações</button>
                 <div class="details-container mt-4"></div>
@@ -155,50 +158,29 @@
             const accordionItem = event.currentTarget.closest('.accordion-item');
             const data = JSON.parse(accordionItem.dataset.statsData);
             const container = accordionItem.querySelector('.details-container');
-            
             event.currentTarget.style.display = 'none';
-
-            // --- LÓGICA DE RENDERIZAÇÃO CORRIGIDA ---
-            // A lógica anterior era boa, mas esta é mais explícita e garante
-            // que a classe 'outlier-alto' ou 'outlier-baixo' seja aplicada.
             const tableRows = data.details.map(d => {
                 let rowClass = '';
-                if (d.status === 'outlier_alto') {
-                    rowClass = 'outlier-alto';
-                } else if (d.status === 'outlier_baixo') {
-                    rowClass = 'outlier-baixo';
-                }
-
+                if (d.status === 'outlier_alto') { rowClass = 'outlier-alto'; }
+                else if (d.status === 'outlier_baixo') { rowClass = 'outlier-baixo'; }
                 return `
                     <tr class="${rowClass}">
                         <td class="border-b border-slate-700 p-2">${d.idCompra}</td>
                         <td class="border-b border-slate-700 p-2">${d.esfera}</td>
                         <td class="border-b border-slate-700 p-2">${d.nomeOrgao}</td>
                         <td class="border-b border-slate-700 p-2 text-right price-cell">${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(d.precoUnitario)}</td>
-                    </tr>
-                `;
+                    </tr>`;
             }).join('');
-
             container.innerHTML = `
                 <div class="overflow-x-auto">
                     <table class="w-full text-left text-sm details-table">
-                        <thead>
-                            <tr>
-                                <th class="p-2">ID Compra</th>
-                                <th class="p-2">Esfera</th>
-                                <th class="p-2">Órgão</th>
-                                <th class="p-2 text-right">Preço Unitário</th>
-                            </tr>
-                        </thead>
+                        <thead><tr><th class="p-2">ID Compra</th><th class="p-2">Esfera</th><th class="p-2">Órgão</th><th class="p-2 text-right">Preço Unitário</th></tr></thead>
                         <tbody>${tableRows}</tbody>
                     </table>
-                </div>
-            `;
-            
+                </div>`;
             const content = accordionItem.querySelector('.accordion-content');
             content.style.maxHeight = content.scrollHeight + "px";
         }
-
     </script>
 </body>
 </html>

@@ -1,5 +1,4 @@
-.gitignore
-
-venv
-services.db
-sync.log
+venv/
+*.db
+*.log
+__pycache__/
