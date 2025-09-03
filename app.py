@@ -164,29 +164,25 @@ def visualize():
     """A rota do visualizador de hierarquia permanece a mesma."""
     return render_template('visualize.html')
 
-# A API de visualização também não muda
 @app.route('/api/children')
 def get_children():
     """
     Endpoint de API que retorna os filhos de um nó específico da hierarquia.
     Esta função alimenta a árvore de navegação da página /visualize.
     """
-    # Log para separar as requisições no terminal
-    print("\n" + "="*60)
-    print("ROTA /api/children FOI CHAMADA")
-    print("="*60)
-
     node_type = request.args.get('type')
     node_id = request.args.get('id')
-    print(f"[LOG Backend] Recebido pedido para node_type='{node_type}', node_id='{node_id}'")
-
+    
     conn = get_db_connection()
     children = []
     
     query_map = {
-        'root': ('secoes', 'secao'), 'secao': ('divisoes', 'divisao'),
-        'divisao': ('grupos', 'grupo'), 'grupo': ('classes', 'classe'),
-        'classe': ('subclasses', 'subclasse'), 'subclasse': ('servicos', 'servico')
+        'root': ('secoes', 'secao'),
+        'secao': ('divisoes', 'divisao'),
+        'divisao': ('grupos', 'grupo'),
+        'grupo': ('classes', 'classe'),
+        'classe': ('subclasses', 'subclasse'),
+        'subclasse': ('servicos', 'servico')
     }
 
     if node_type in query_map:
@@ -199,22 +195,19 @@ def get_children():
             sql += f" WHERE {parent_col} = ?"
             params = (node_id,)
         
-        print(f"[LOG Backend] Executando SQL: \"{sql}\" com parâmetros: {params}")
         results = conn.execute(sql, params).fetchall()
-        print(f"[LOG Backend] Consulta ao banco de dados retornou {len(results)} resultados.")
 
         for row in results:
             has_children = (child_type != 'servico')
             children.append({
-                'id': row['id'], 'nome': row['nome'], 'type': child_type,
+                'id': row['id'],
+                'nome': row['nome'],
+                'type': child_type,
                 'has_children': has_children 
             })
 
     conn.close()
-    print(f"[LOG Backend] Enviando {len(children)} filhos para o frontend.")
-    print("="*60 + "\n")
     return jsonify(children)
-
 
 @app.route('/inspect')
 def inspect_page():
