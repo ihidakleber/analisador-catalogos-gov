@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Visualizador de Hierarquia</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { background-color: #0d1b2a; }
+        .tree ul {
+            padding-left: 1.5rem;
+            border-left: 1px solid #334155;
+        }
+        .tree li {
+            position: relative;
+            padding: 0.2rem 0;
+        }
+        .tree .node-label {
+            cursor: pointer;
+            display: inline-block;
+            padding: 0.25rem;
+            border-radius: 4px;
+        }
+        .tree .node-label:hover {
+            background-color: #1e293b;
+        }
+        .tree .expandable::before {
+            content: '+';
+            font-weight: bold;
+            color: #60a5fa;
+            margin-right: 8px;
+            display: inline-block;
+            transition: transform 0.2s;
+        }
+        .tree .expanded > .node-label.expandable::before {
+            transform: rotate(45deg);
+        }
+        .tree .item { color: #cbd5e1; padding-left: 20px; }
+        .tree .children-container { display: none; }
+        .tree .expanded > .children-container { display: block; }
+        .tree .loading { color: #94a3b8; font-style: italic; margin-left: 20px; }
+    </style>
+</head>
+<body class="text-gray-200 font-sans">
+    <div class="container mx-auto p-4 md:p-8">
+        <header class="text-center mb-8">
+            <h1 class="text-4xl md:text-5xl font-bold text-white mb-2">Hierarquia de Serviços</h1>
+            <p class="text-lg text-gray-400">Explore o catálogo de forma interativa. <a href="/" class="text-blue-400 hover:underline">Voltar para a busca</a></p>
+        </header>
+        
+        <main class="bg-slate-800 p-6 rounded-lg tree">
+            <ul id="tree-root">
+                <!-- O conteúdo será carregado dinamicamente aqui -->
+            </ul>
+        </main>
+    </div>
+
+    <script>
+        const treeRoot = document.getElementById('tree-root');
+
+        // Função principal para carregar os filhos de um nó
+        async function loadChildren(parentElement, nodeType, nodeId) {
+            // Mostra um indicador de "carregando"
+            const loadingIndicator = document.createElement('li');
+            loadingIndicator.textContent = 'Carregando...';
+            loadingIndicator.className = 'loading';
+            parentElement.appendChild(loadingIndicator);
+
+            try {
+                // Monta a URL da API e busca os dados
+                const response = await fetch(`/api/children?type=${nodeType}&id=${nodeId || ''}`);
+                const children = await response.json();
+                
+                // Remove o indicador de "carregando"
+                parentElement.removeChild(loadingIndicator);
+
+                if (children.length === 0) {
+                    const emptyIndicator = document.createElement('li');
+                    emptyIndicator.textContent = 'Nenhum item encontrado.';
+                    emptyIndicator.className = 'loading';
+                    parentElement.appendChild(emptyIndicator);
+                    return;
+                }
+
+                // Cria e adiciona cada filho na árvore
+                children.forEach(child => {
+                    const li = document.createElement('li');
+                    li.dataset.nodeId = child.id;
+                    li.dataset.nodeType = child.type;
+
+                    const label = document.createElement('span');
+                    label.textContent = `[${child.type.toUpperCase()}] ${child.nome}`;
+                    label.className = 'node-label';
+                    li.appendChild(label);
+
+                    // Se o nó pode ter filhos, ele é "expansível"
+                    if (child.has_children) {
+                        label.classList.add('expandable');
+                        
+                        const childrenContainer = document.createElement('ul');
+                        childrenContainer.className = 'children-container';
+                        li.appendChild(childrenContainer);
+
+                        // Adiciona o evento de clique para carregar/mostrar os filhos
+                        label.addEventListener('click', () => handleNodeClick(li));
+                    } else {
+                        label.classList.add('item');
+                    }
+                    
+                    parentElement.appendChild(li);
+                });
+
+            } catch (error) {
+                console.error('Erro ao buscar dados:', error);
+                loadingIndicator.textContent = 'Falha ao carregar dados.';
+            }
+        }
+
+        function handleNodeClick(listItem) {
+            // Alterna a classe para expandir/recolher visualmente
+            listItem.classList.toggle('expanded');
+
+            // Verifica se os filhos já foram carregados para não buscar novamente
+            const alreadyLoaded = listItem.dataset.loaded === 'true';
+            if (alreadyLoaded) {
+                return; // Apenas alterna a visibilidade (o CSS já faz isso)
+            }
+
+            const childrenContainer = listItem.querySelector('.children-container');
+            const nodeType = listItem.dataset.nodeType;
+            const nodeId = listItem.dataset.nodeId;
+            
+            // Marca como carregado e busca os filhos
+            listItem.dataset.loaded = 'true';
+            loadChildren(childrenContainer, nodeType, nodeId);
+        }
+
+        // Inicia o processo carregando os nós da raiz (Seções)
+        document.addEventListener('DOMContentLoaded', () => {
+            loadChildren(treeRoot, 'root');
+        });
+    </script>
+</body>
+</html>
