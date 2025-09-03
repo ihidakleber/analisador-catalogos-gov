@@ -3,45 +3,44 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Buscador de Serviços</title>
-    <!-- Inclui o Tailwind CSS via CDN -->
+    <title>Analisador de Preços de Serviços</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
-        /* Estilos adicionais para o tema */
-        body {
-            background-color: #0d1b2a; /* Azul marinho escuro */
-        }
-        .search-input::placeholder {
-            color: #a0aec0;
-        }
+        body { background-color: #0d1b2a; }
+        .search-input::placeholder { color: #a0aec0; }
+        
+        /* Estilos para o Acordeão */
+        .accordion-header { cursor: pointer; transition: background-color 0.2s; }
+        .accordion-header:hover { background-color: #1e293b; }
+        .accordion-content { max-height: 0; overflow: hidden; transition: max-height 0.5s ease-out; }
+        
+        /* Estilos para a tabela de detalhes e outliers */
+        .details-table th { background-color: #334155; }
+        .details-table tr:nth-child(even) { background-color: #1e293b; }
+
+        /* Cores sutis para outliers com bom contraste */
+        .outlier-alto { background-color: rgba(239, 68, 68, 0.15); } /* Fundo vermelho transparente */
+        .outlier-alto .price-cell { color: #f87171; font-weight: bold; } /* Texto vermelho claro */
+        
+        .outlier-baixo { background-color: rgba(34, 197, 94, 0.15); } /* Fundo verde transparente */
+        .outlier-baixo .price-cell { color: #4ade80; font-weight: bold; } /* Texto verde claro */
     </style>
 </head>
 <body class="text-gray-200 font-sans">
 
-    <div class="container mx-auto p-4 md:p-8 max-w-3xl">
+    <div class="container mx-auto p-4 md:p-8 max-w-4xl">
         <header class="text-center mb-8">
-            <h1 class="text-4xl md:text-5xl font-bold text-white mb-2">Buscador de Serviços</h1>
-            <p class="text-lg text-gray-400">Encontre serviços do catálogo por parte da descrição.</p>
+            <h1 class="text-4xl md:text-5xl font-bold text-white mb-2">Analisador de Preços de Serviços</h1>
+            <p class="text-lg text-gray-400">Pesquise por nome ou código do serviço para ver estatísticas de preços praticados.</p>
         </header>
 
         <main>
             <div class="relative">
-                <input 
-                    type="text" 
-                    id="searchInput"
-                    placeholder="Digite parte da descrição do serviço (ex: software, manutenção...)"
-                    class="search-input w-full p-4 bg-slate-800 border-2 border-slate-700 rounded-lg text-lg text-white focus:outline-none focus:ring-4 focus:ring-blue-500 focus:border-blue-500 transition duration-300"
-                />
+                <input type="text" id="searchInput" placeholder="Digite o nome ou código do serviço (ex: 17868 ou consultoria historica)" class="search-input w-full p-4 bg-slate-800 border-2 border-slate-700 rounded-lg text-lg text-white focus:outline-none focus:ring-4 focus:ring-blue-500 focus:border-blue-500 transition duration-300"/>
                 <div id="spinner" class="absolute right-4 top-4 h-6 w-6 animate-spin rounded-full border-4 border-solid border-blue-500 border-r-transparent hidden"></div>
             </div>
 
-            <!-- Container dos resultados com transições -->
-            <div 
-                id="resultsContainer" 
-                class="mt-6 transition-opacity duration-500 ease-in-out opacity-0"
-            >
-                <!-- Os resultados da busca serão inseridos aqui via JavaScript -->
-            </div>
+            <div id="resultsContainer" class="mt-6"></div>
         </main>
     </div>
 
@@ -49,72 +48,146 @@
         const searchInput = document.getElementById('searchInput');
         const resultsContainer = document.getElementById('resultsContainer');
         const spinner = document.getElementById('spinner');
-
         let searchTimeout;
 
         searchInput.addEventListener('input', () => {
-            // Cancela o timeout anterior para não fazer buscas a cada tecla
             clearTimeout(searchTimeout);
-            
             const query = searchInput.value.trim();
-
             if (query.length < 3) {
-                // Limpa os resultados se a busca for muito curta
-                fadeOutAndClear();
+                resultsContainer.innerHTML = '';
                 return;
             }
-            
             spinner.classList.remove('hidden');
-
-            // Aguarda 300ms após o usuário parar de digitar para fazer a busca
-            searchTimeout = setTimeout(() => {
-                fetch(`/search?query=${encodeURIComponent(query)}`)
-                    .then(response => response.json())
-                    .then(data => {
-                        displayResults(data);
-                    })
-                    .catch(error => {
-                        console.error('Erro na busca:', error);
-                        resultsContainer.innerHTML = `<p class="text-red-400">Ocorreu um erro ao buscar.</p>`;
-                    })
-                    .finally(() => {
-                        spinner.classList.add('hidden');
-                    });
-            }, 300);
+            searchTimeout = setTimeout(() => performSearch(query), 300);
         });
-        
-        function fadeOutAndClear() {
-            resultsContainer.classList.remove('opacity-100');
-            resultsContainer.classList.add('opacity-0');
-            // Espera a transição de fade-out terminar antes de limpar
-            setTimeout(() => {
-                resultsContainer.innerHTML = '';
-            }, 500); // Mesmo tempo da duração da transição
+
+        async function performSearch(query) {
+            try {
+                const response = await fetch(`/search?query=${encodeURIComponent(query)}`);
+                const services = await response.json();
+                displayResults(services);
+            } catch (error) {
+                console.error('Erro na busca:', error);
+                resultsContainer.innerHTML = `<p class="text-red-400">Ocorreu um erro ao buscar.</p>`;
+            } finally {
+                spinner.classList.add('hidden');
+            }
         }
 
         function displayResults(services) {
-            // Efeito de Fade Out antes de mostrar novos resultados
-            resultsContainer.classList.remove('opacity-100');
-            resultsContainer.classList.add('opacity-0');
-
-            setTimeout(() => {
-                if (services.length === 0) {
-                    resultsContainer.innerHTML = `<div class="bg-slate-800 p-4 rounded-lg text-center text-gray-400">Nenhum serviço encontrado.</div>`;
-                } else {
-                    resultsContainer.innerHTML = services.map(service => `
-                        <div class="bg-slate-800 p-4 mb-3 rounded-lg border border-slate-700 hover:border-blue-600 transition-colors duration-300">
-                            <h3 class="font-bold text-lg text-blue-400">${service.name}</h3>
-                            <p class="text-sm text-gray-500">Código: ${service.code}</p>
+            if (services.length === 0) {
+                resultsContainer.innerHTML = `<div class="bg-slate-800 p-4 rounded-lg text-center text-gray-400">Nenhum serviço encontrado.</div>`;
+                return;
+            }
+            resultsContainer.innerHTML = services.map(service => `
+                <div class="accordion-item bg-slate-800 border border-slate-700 rounded-lg mb-3" data-service-id="${service.id}">
+                    <div class="accordion-header p-4 flex justify-between items-center">
+                        <div>
+                            <h3 class="font-bold text-lg text-blue-400">${service.nome}</h3>
+                            <p class="text-sm text-gray-500">Código: ${service.id}</p>
                         </div>
-                    `).join('');
-                }
-                
-                // Efeito de Fade In para os novos resultados
-                resultsContainer.classList.remove('opacity-0');
-                resultsContainer.classList.add('opacity-100');
+                        <span class="text-2xl text-gray-500 transform transition-transform duration-300">+</span>
+                    </div>
+                    <div class="accordion-content px-4 pb-4">
+                        <!-- Conteúdo da análise será carregado aqui -->
+                    </div>
+                </div>
+            `).join('');
 
-            }, 500); // Garante que o fade-out completou
+            // Adiciona os event listeners para os novos acordeões
+            document.querySelectorAll('.accordion-header').forEach(header => {
+                header.addEventListener('click', handleAccordionClick);
+            });
         }
+
+        async function handleAccordionClick(event) {
+            const accordionItem = event.currentTarget.closest('.accordion-item');
+            const content = accordionItem.querySelector('.accordion-content');
+            const icon = accordionItem.querySelector('.accordion-header span');
+            const serviceId = accordionItem.dataset.serviceId;
+
+            const isOpen = content.style.maxHeight;
+
+            if (isOpen) {
+                content.style.maxHeight = null;
+                icon.style.transform = 'rotate(0deg)';
+            } else {
+                icon.style.transform = 'rotate(45deg)';
+                // Se os dados ainda não foram carregados, busca e constrói o conteúdo
+                if (!accordionItem.dataset.loaded) {
+                    content.innerHTML = `<p class="text-gray-400 italic py-4">Calculando estatísticas, isso pode levar um momento...</p>`;
+                    content.style.maxHeight = content.scrollHeight + "px";
+
+                    try {
+                        const response = await fetch(`/api/price_stats/${serviceId}`);
+                        if (!response.ok) throw new Error((await response.json()).error);
+                        
+                        const data = await response.json();
+                        accordionItem.dataset.statsData = JSON.stringify(data); // Armazena os dados
+                        accordionItem.dataset.loaded = "true";
+                        
+                        renderStats(content, data.stats);
+
+                    } catch (error) {
+                        content.innerHTML = `<p class="text-red-400 py-4">${error.message || 'Falha ao buscar dados de preço.'}</p>`;
+                    }
+                }
+                content.style.maxHeight = content.scrollHeight + "px";
+            }
+        }
+
+        function renderStats(contentElement, stats) {
+            contentElement.innerHTML = `
+                <div class="stats-grid grid grid-cols-2 md:grid-cols-3 gap-4 border-t border-slate-700 pt-4">
+                    <div class="p-3 bg-slate-700 rounded-md"><p class="text-sm text-gray-400">Preço Médio (μ)</p><p class="text-xl font-bold">${stats.mean}</p></div>
+                    <div class="p-3 bg-slate-700 rounded-md"><p class="text-sm text-gray-400">Preço Mediano</p><p class="text-xl font-bold">${stats.median}</p></div>
+                    <div class="p-3 bg-slate-700 rounded-md"><p class="text-sm text-gray-400">Nº de Compras</p><p class="text-xl font-bold">${stats.count}</p></div>
+                    <div class="p-3 bg-slate-900 rounded-md"><p class="text-sm text-gray-400">Limite Inferior (μ-σ)</p><p class="text-lg font-semibold">${stats.limit_inf}</p></div>
+                    <div class="p-3 bg-slate-900 rounded-md"><p class="text-sm text-gray-400">Limite Superior (μ+σ)</p><p class="text-lg font-semibold">${stats.limit_sup}</p></div>
+                </div>
+                <button class="show-details-btn mt-4 text-blue-400 hover:underline">Ver Mais Informações</button>
+                <div class="details-container mt-4"></div>
+            `;
+            contentElement.querySelector('.show-details-btn').addEventListener('click', renderDetailsTable);
+        }
+
+        function renderDetailsTable(event) {
+            const accordionItem = event.currentTarget.closest('.accordion-item');
+            const data = JSON.parse(accordionItem.dataset.statsData);
+            const container = accordionItem.querySelector('.details-container');
+            
+            // Esconde o botão para não clicar de novo
+            event.currentTarget.style.display = 'none';
+
+            const tableRows = data.details.map(d => `
+                <tr class="${d.status}">
+                    <td class="border-b border-slate-700 p-2">${d.idCompra}</td>
+                    <td class="border-b border-slate-700 p-2">${d.esfera}</td>
+                    <td class="border-b border-slate-700 p-2">${d.nomeOrgao}</td>
+                    <td class="border-b border-slate-700 p-2 text-right price-cell">${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(d.precoUnitario)}</td>
+                </tr>
+            `).join('');
+
+            container.innerHTML = `
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-sm details-table">
+                        <thead>
+                            <tr>
+                                <th class="p-2">ID Compra</th>
+                                <th class="p-2">Esfera</th>
+                                <th class="p-2">Órgão</th>
+                                <th class="p-2 text-right">Preço Unitário</th>
+                            </tr>
+                        </thead>
+                        <tbody>${tableRows}</tbody>
+                    </table>
+                </div>
+            `;
+            // Reajusta a altura do acordeão após adicionar a tabela
+            const content = accordionItem.querySelector('.accordion-content');
+            content.style.maxHeight = content.scrollHeight + "px";
+        }
+
     </script>
 </body>
 </html>
