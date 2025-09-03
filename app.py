@@ -167,15 +167,26 @@ def visualize():
 # A API de visualização também não muda
 @app.route('/api/children')
 def get_children():
+    """
+    Endpoint de API que retorna os filhos de um nó específico da hierarquia.
+    Esta função alimenta a árvore de navegação da página /visualize.
+    """
+    # Log para separar as requisições no terminal
+    print("\n" + "="*60)
+    print("ROTA /api/children FOI CHAMADA")
+    print("="*60)
+
     node_type = request.args.get('type')
     node_id = request.args.get('id')
+    print(f"[LOG Backend] Recebido pedido para node_type='{node_type}', node_id='{node_id}'")
+
     conn = get_db_connection()
     children = []
     
     query_map = {
         'root': ('secoes', 'secao'), 'secao': ('divisoes', 'divisao'),
         'divisao': ('grupos', 'grupo'), 'grupo': ('classes', 'classe'),
-        'classe': ('subclasses', 'subclasse')
+        'classe': ('subclasses', 'subclasse'), 'subclasse': ('servicos', 'servico')
     }
 
     if node_type in query_map:
@@ -183,47 +194,27 @@ def get_children():
         parent_col = f"{node_type}_id"
         
         sql = f"SELECT id, nome FROM {table}"
+        params = ()
         if node_type != 'root':
             sql += f" WHERE {parent_col} = ?"
+            params = (node_id,)
         
-        params = (node_id,) if node_type != 'root' else ()
+        print(f"[LOG Backend] Executando SQL: \"{sql}\" com parâmetros: {params}")
         results = conn.execute(sql, params).fetchall()
+        print(f"[LOG Backend] Consulta ao banco de dados retornou {len(results)} resultados.")
 
         for row in results:
-            children.append({'id': row['id'], 'nome': row['nome'], 'type': child_type, 'has_children': True})
-
-    # NOVA LÓGICA: Após buscar os filhos "normais", busca também os serviços diretamente ligados
-    parent_col_serv = f"{node_type}_id"
-    # Apenas busca serviços se não for a raiz e se não for uma subclasse (que já é o último nível de categoria)
-    if node_type != 'root':
-        sql_serv = f"""
-            SELECT id, nome FROM servicos 
-            WHERE {parent_col_serv} = ? 
-            AND COALESCE(classe_id, subclasse_id) IS NOT NULL -- Exemplo de filtro para evitar duplicatas, pode ser ajustado
-        """
-        # A lógica para evitar duplicatas pode ser complexa. Vamos simplificar:
-        # Busca serviços cujo pai direto é o nó atual.
-        next_level = { 'classe': 'subclasse_id', 'grupo': 'classe_id', 'divisao': 'grupo_id', 'secao': 'divisao_id' }
-        
-        sql_serv_final = f"SELECT id, nome FROM servicos WHERE {node_type}_id = ?"
-        # Adiciona condição para garantir que não tem um filho na hierarquia normal
-        if node_type in next_level:
-            sql_serv_final += f" AND {next_level[node_type]} IS NULL"
-            
-        serv_results = conn.execute(sql_serv_final, (node_id,)).fetchall()
-        for row in serv_results:
-             children.append({'id': row['id'], 'nome': row['nome'], 'type': 'servico', 'has_children': False})
-
-    # Tratamento especial para o último nível (subclasse)
-    if node_type == 'subclasse':
-        serv_results = conn.execute("SELECT id, nome FROM servicos WHERE subclasse_id = ?", (node_id,)).fetchall()
-        for row in serv_results:
-             children.append({'id': row['id'], 'nome': row['nome'], 'type': 'servico', 'has_children': False})
+            has_children = (child_type != 'servico')
+            children.append({
+                'id': row['id'], 'nome': row['nome'], 'type': child_type,
+                'has_children': has_children 
+            })
 
     conn.close()
-    # Ordena para que as categorias venham antes dos serviços
-    children.sort(key=lambda x: x['type'] == 'servico')
+    print(f"[LOG Backend] Enviando {len(children)} filhos para o frontend.")
+    print("="*60 + "\n")
     return jsonify(children)
+
 
 @app.route('/inspect')
 def inspect_page():
@@ -319,6 +310,57 @@ def add_item_to_db():
         return jsonify({"success": False, "message": f"Erro ao salvar no banco: {e}"}), 500
     finally:
         conn.close()
+
+@app.route('/api/services_in_node')
+def get_services_in_node():
+    """
+    Busca todos os serviços contidos dentro de um nó da hierarquia,
+    com suporte para paginação e filtragem por nome.
+    Ex: /api/services_in_node?type=grupo&id=541&page=1&filter=ponte
+    """
+    node_type = request.args.get('type')
+    node_id = request.args.get('id')
+    page = request.args.get('page', 1, type=int)
+    search_filter = request.args.get('filter', '').strip()
+    page_size = 50 # Quantos itens carregar por vez
+
+    if not node_type or not node_id:
+        return jsonify({"error": "Tipo e ID do nó são obrigatórios."}), 400
+
+    conn = get_db_connection()
+    
+    # Monta a base da consulta SQL
+    base_sql = "FROM servicos WHERE {col} = ?".format(col=f"{node_type}_id")
+    params = [node_id]
+    
+    # Adiciona o filtro de texto se ele existir
+    if search_filter:
+        base_sql += " AND nome LIKE ?"
+        params.append(f"%{search_filter}%")
+
+    # Primeiro, executa uma consulta para contar o total de resultados (para a paginação)
+    count_sql = f"SELECT COUNT(id) {base_sql}"
+    total_services = conn.execute(count_sql, tuple(params)).fetchone()[0]
+    total_pages = (total_services + page_size - 1) // page_size
+
+    # Segundo, executa a consulta para buscar a página atual de serviços
+    offset = (page - 1) * page_size
+    services_sql = f"SELECT id, nome {base_sql} ORDER BY nome LIMIT ? OFFSET ?"
+    params.extend([page_size, offset])
+    
+    results = conn.execute(services_sql, tuple(params)).fetchall()
+    services = [{'id': row['id'], 'nome': row['nome']} for row in results]
+    
+    conn.close()
+
+    return jsonify({
+        "services": services,
+        "pagination": {
+            "currentPage": page,
+            "totalPages": total_pages,
+            "totalServices": total_services
+        }
+    })
 
 if __name__ == '__main__':
     app.run(debug=True)

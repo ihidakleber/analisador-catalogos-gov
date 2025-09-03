@@ -1,2 +1,5 @@
+.gitignore
+
 venv
 services.db
+sync.log

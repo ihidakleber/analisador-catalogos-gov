@@ -3,142 +3,317 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Visualizador de Hierarquia</title>
+    <title>Explorador de Catálogo</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
         body { background-color: #0d1b2a; }
-        .tree ul {
-            padding-left: 1.5rem;
-            border-left: 1px solid #334155;
-        }
-        .tree li {
-            position: relative;
-            padding: 0.2rem 0;
-        }
-        .tree .node-label {
-            cursor: pointer;
-            display: inline-block;
-            padding: 0.25rem;
-            border-radius: 4px;
-        }
-        .tree .node-label:hover {
-            background-color: #1e293b;
-        }
-        .tree .expandable::before {
-            content: '+';
-            font-weight: bold;
-            color: #60a5fa;
-            margin-right: 8px;
-            display: inline-block;
-            transition: transform 0.2s;
-        }
-        .tree .expanded > .node-label.expandable::before {
-            transform: rotate(45deg);
-        }
-        .tree .item { color: #cbd5e1; padding-left: 20px; }
+        /* Layout Principal */
+        .main-layout { display: flex; gap: 1rem; }
+        .tree-column { flex: 2; min-width: 300px; }
+        .details-column { flex: 5; }
+        
+        /* Coluna da Árvore (Esquerda) */
+        .tree ul { padding-left: 1.5rem; border-left: 1px solid #334155; }
+        .tree li { position: relative; padding: 0.2rem 0; }
+        .tree .node-label { cursor: pointer; display: inline-block; padding: 0.25rem; border-radius: 4px; width: 100%; }
+        .tree .node-label:hover { background-color: #1e293b; }
+        .tree .node-label.selected { background-color: #2563eb; font-weight: bold; }
+        .tree .expandable::before { content: '+'; font-weight: bold; color: #60a5fa; margin-right: 8px; display: inline-block; transition: transform 0.2s; }
+        .tree .expanded > .node-label.expandable::before { transform: rotate(45deg); }
         .tree .children-container { display: none; }
         .tree .expanded > .children-container { display: block; }
-        .tree .loading { color: #94a3b8; font-style: italic; margin-left: 20px; }
+
+        /* Coluna de Detalhes (Direita) - Estilos do index.html reaproveitados */
+        .accordion-header { cursor: pointer; transition: background-color 0.2s; }
+        .accordion-header:hover { background-color: #1e293b; }
+        .accordion-content { max-height: 0; overflow: hidden; transition: max-height 0.5s ease-out; }
+        .outlier-alto { background-color: rgba(239, 68, 68, 0.15); }
+        .outlier-alto .price-cell { color: #f87171; font-weight: bold; }
+        .outlier-baixo { background-color: rgba(34, 197, 94, 0.15); }
+        .outlier-baixo .price-cell { color: #4ade80; font-weight: bold; }
     </style>
 </head>
 <body class="text-gray-200 font-sans">
+
     <div class="container mx-auto p-4 md:p-8">
         <header class="text-center mb-8">
-            <h1 class="text-4xl md:text-5xl font-bold text-white mb-2">Hierarquia de Serviços</h1>
-            <p class="text-lg text-gray-400">Explore o catálogo de forma interativa. <a href="/" class="text-blue-400 hover:underline">Voltar para a busca</a></p>
+            <h1 class="text-4xl md:text-5xl font-bold text-white mb-2">Explorador de Catálogo de Serviços</h1>
+            <p class="text-lg text-gray-400">Navegue na hierarquia e veja os serviços detalhados. <a href="/" class="text-blue-400 hover:underline">Ir para a busca rápida</a></p>
         </header>
-        
-        <main class="bg-slate-800 p-6 rounded-lg tree">
-            <ul id="tree-root">
-                <!-- O conteúdo será carregado dinamicamente aqui -->
-            </ul>
-        </main>
+
+        <div class="main-layout">
+            <!-- COLUNA DA ESQUERDA: ÁRVORE DE NAVEGAÇÃO -->
+            <aside class="tree-column bg-slate-800 p-4 rounded-lg self-start">
+                <h2 class="text-xl font-bold mb-2">Navegação</h2>
+                <div class="tree h-[70vh] overflow-y-auto">
+                    <ul id="tree-root"></ul>
+                </div>
+            </aside>
+
+            <!-- COLUNA DA DIREITA: DETALHES DOS SERVIÇOS -->
+            <main class="details-column">
+                <div id="details-header" class="mb-4">
+                    <p class="p-4 bg-slate-800 rounded-lg text-gray-400">Selecione um item na árvore à esquerda para ver os serviços contidos nele.</p>
+                </div>
+                <div id="service-list-container" class="h-[75vh] overflow-y-auto space-y-3">
+                    <!-- A lista de serviços será renderizada aqui -->
+                </div>
+                <div id="loading-more" class="text-center py-4 text-gray-500 hidden">Carregando mais...</div>
+            </main>
+        </div>
     </div>
 
-    <script>
-        const treeRoot = document.getElementById('tree-root');
+<script>
+    // --- ESTADO DA APLICAÇÃO ---
+    let state = {
+        currentNode: null, currentPage: 1, totalPages: 1,
+        currentFilter: '', isLoading: false
+    };
 
-        // Função principal para carregar os filhos de um nó
-        async function loadChildren(parentElement, nodeType, nodeId) {
-            // Mostra um indicador de "carregando"
-            const loadingIndicator = document.createElement('li');
-            loadingIndicator.textContent = 'Carregando...';
-            loadingIndicator.className = 'loading';
-            parentElement.appendChild(loadingIndicator);
+    // --- ELEMENTOS DO DOM ---
+    const treeRoot = document.getElementById('tree-root');
+    const detailsHeader = document.getElementById('details-header');
+    const serviceListContainer = document.getElementById('service-list-container');
+    const loadingMoreIndicator = document.getElementById('loading-more');
 
+    // --- LÓGICA DA ÁRVORE DE NAVEGAÇÃO (COLUNA ESQUERDA) ---
+    async function loadTreeChildren(parentElement, nodeType, nodeId) {
+        const url = `/api/children?type=${nodeType}&id=${nodeId || ''}`;
+        console.log(`[LOG Frontend] 1. Tentando buscar filhos com a URL: ${url}`);
+
+        try {
+            const response = await fetch(url);
+            console.log("[LOG Frontend] 2. Resposta recebida do servidor:", response);
+
+            if (!response.ok) {
+                throw new Error(`O servidor respondeu com status ${response.status}`);
+            }
+
+            const children = await response.json();
+            console.log(`[LOG Frontend] 3. Dados JSON recebidos e processados. Encontrados ${children.length} filhos.`);
+
+            if (children.length > 0) {
+                 children.forEach(child => createTreeNode(parentElement, child));
+            } else {
+                console.log("[LOG Frontend] 4. Nenhum filho encontrado, a árvore não será populada a partir deste nó.");
+            }
+           
+        } catch (error) {
+            console.error("[LOG Frontend] FALHA CRÍTICA AO BUSCAR DADOS DA ÁRVORE:", error);
+            // Mostra um erro na própria árvore para o usuário
+            const errorLi = document.createElement('li');
+            errorLi.textContent = "Erro ao carregar. Verifique o console (F12).";
+            errorLi.style.color = "#f87171";
+            parentElement.appendChild(errorLi);
+        }
+    }
+
+    function createTreeNode(parentElement, nodeData) {
+        console.log(`[LOG Frontend] 5. Criando nó da árvore para: ${nodeData.nome}`);
+        const li = document.createElement('li');
+        li.dataset.nodeId = nodeData.id;
+        li.dataset.nodeType = nodeData.type;
+        const label = document.createElement('span');
+        label.textContent = `[${nodeData.type.toUpperCase()}] ${nodeData.nome}`;
+        label.className = 'node-label expandable';
+        li.appendChild(label);
+        const childrenContainer = document.createElement('ul');
+        childrenContainer.className = 'children-container';
+        li.appendChild(childrenContainer);
+        label.addEventListener('click', (e) => handleTreeNodeClick(e, li));
+        parentElement.appendChild(li);
+    }
+
+    function handleTreeNodeClick(event, listItem) {
+        event.stopPropagation();
+        const isExpanding = !listItem.classList.contains('expanded');
+        if (isExpanding && !listItem.dataset.loaded) {
+            listItem.classList.add('expanded');
+            listItem.dataset.loaded = 'true';
+            loadTreeChildren(listItem.querySelector('.children-container'), listItem.dataset.nodeType, listItem.dataset.nodeId);
+        } else {
+            listItem.classList.toggle('expanded');
+        }
+        if (state.currentNode && state.currentNode.element) {
+            state.currentNode.element.querySelector('.node-label').classList.remove('selected');
+        }
+        state.currentNode = { type: listItem.dataset.nodeType, id: listItem.dataset.nodeId, element: listItem };
+        listItem.querySelector('.node-label').classList.add('selected');
+        state.currentPage = 1;
+        serviceListContainer.innerHTML = '';
+        fetchAndRenderServices();
+    }
+
+        // --- LÓGICA DOS DETALHES (COLUNA DIREITA) ---
+        async function fetchAndRenderServices() {
+            if (state.isLoading || !state.currentNode) return;
+            state.isLoading = true;
+            loadingMoreIndicator.classList.remove('hidden');
+
+            const { type, id } = state.currentNode;
+            const url = `/api/services_in_node?type=${type}&id=${id}&page=${state.currentPage}&filter=${encodeURIComponent(state.currentFilter)}`;
+            
             try {
-                // Monta a URL da API e busca os dados
-                const response = await fetch(`/api/children?type=${nodeType}&id=${nodeId || ''}`);
-                const children = await response.json();
-                
-                // Remove o indicador de "carregando"
-                parentElement.removeChild(loadingIndicator);
+                const response = await fetch(url);
+                const data = await response.json();
 
-                if (children.length === 0) {
-                    const emptyIndicator = document.createElement('li');
-                    emptyIndicator.textContent = 'Nenhum item encontrado.';
-                    emptyIndicator.className = 'loading';
-                    parentElement.appendChild(emptyIndicator);
-                    return;
+                // Atualiza o cabeçalho
+                updateDetailsHeader(data.pagination);
+                state.totalPages = data.pagination.totalPages;
+
+                // Renderiza os serviços
+                if (data.services.length === 0 && state.currentPage === 1) {
+                    serviceListContainer.innerHTML = `<p class="p-4 bg-slate-800 rounded-lg text-gray-400">Nenhum serviço encontrado para esta seleção.</p>`;
+                } else {
+                    const servicesHtml = data.services.map(service => `
+                        <div class="accordion-item bg-slate-800 border border-slate-700 rounded-lg" data-service-id="${service.id}">
+                            <div class="accordion-header p-4 flex justify-between items-center">
+                                <div>
+                                    <h3 class="font-bold text-lg text-blue-400">${service.nome}</h3>
+                                    <p class="text-sm text-gray-500">Código: ${service.id}</p>
+                                </div>
+                                <span class="text-2xl text-gray-500 transform transition-transform duration-300">+</span>
+                            </div>
+                            <div class="accordion-content px-4 pb-4"></div>
+                        </div>`).join('');
+                    serviceListContainer.insertAdjacentHTML('beforeend', servicesHtml);
                 }
 
-                // Cria e adiciona cada filho na árvore
-                children.forEach(child => {
-                    const li = document.createElement('li');
-                    li.dataset.nodeId = child.id;
-                    li.dataset.nodeType = child.type;
-
-                    const label = document.createElement('span');
-                    label.textContent = `[${child.type.toUpperCase()}] ${child.nome}`;
-                    label.className = 'node-label';
-                    li.appendChild(label);
-
-                    // Se o nó pode ter filhos, ele é "expansível"
-                    if (child.has_children) {
-                        label.classList.add('expandable');
-                        
-                        const childrenContainer = document.createElement('ul');
-                        childrenContainer.className = 'children-container';
-                        li.appendChild(childrenContainer);
-
-                        // Adiciona o evento de clique para carregar/mostrar os filhos
-                        label.addEventListener('click', () => handleNodeClick(li));
-                    } else {
-                        label.classList.add('item');
-                    }
-                    
-                    parentElement.appendChild(li);
-                });
-
             } catch (error) {
-                console.error('Erro ao buscar dados:', error);
-                loadingIndicator.textContent = 'Falha ao carregar dados.';
+                console.error("Erro ao buscar serviços:", error);
+                detailsHeader.innerHTML = `<p class="text-red-400">Erro ao carregar dados.</p>`;
+            } finally {
+                state.isLoading = false;
+                loadingMoreIndicator.classList.add('hidden');
+                // Re-anexa os listeners aos novos itens de acordeão
+                document.querySelectorAll('.accordion-item:not([data-listener-attached])').forEach(item => {
+                    item.dataset.listenerAttached = 'true';
+                    item.querySelector('.accordion-header').addEventListener('click', handlePriceAccordionClick);
+                });
             }
         }
-
-        function handleNodeClick(listItem) {
-            // Alterna a classe para expandir/recolher visualmente
-            listItem.classList.toggle('expanded');
-
-            // Verifica se os filhos já foram carregados para não buscar novamente
-            const alreadyLoaded = listItem.dataset.loaded === 'true';
-            if (alreadyLoaded) {
-                return; // Apenas alterna a visibilidade (o CSS já faz isso)
-            }
-
-            const childrenContainer = listItem.querySelector('.children-container');
-            const nodeType = listItem.dataset.nodeType;
-            const nodeId = listItem.dataset.nodeId;
+        
+        function updateDetailsHeader(pagination) {
+            const headerContent = `
+                <div class="bg-slate-800 p-4 rounded-lg">
+                    <div class="flex justify-between items-center mb-2">
+                        <p class="font-bold text-lg">${pagination.totalServices.toLocaleString('pt-BR')} serviços encontrados</p>
+                        <p class="text-sm text-gray-400">Página ${pagination.currentPage} de ${pagination.totalPages}</p>
+                    </div>
+                    <input type="text" id="detailsFilterInput" class="w-full p-2 bg-slate-700 rounded-md" placeholder="Filtrar resultados nesta lista...">
+                </div>
+            `;
+            detailsHeader.innerHTML = headerContent;
             
-            // Marca como carregado e busca os filhos
-            listItem.dataset.loaded = 'true';
-            loadChildren(childrenContainer, nodeType, nodeId);
+            // Adiciona o listener para o novo campo de filtro
+            const filterInput = document.getElementById('detailsFilterInput');
+            filterInput.value = state.currentFilter;
+            let filterTimeout;
+            filterInput.addEventListener('input', () => {
+                clearTimeout(filterTimeout);
+                filterTimeout = setTimeout(() => {
+                    state.currentFilter = filterInput.value;
+                    state.currentPage = 1;
+                    serviceListContainer.innerHTML = '';
+                    fetchAndRenderServices();
+                }, 500);
+            });
         }
+        
+        // --- LÓGICA DO SCROLL INFINITO E ACORDEÃO DE PREÇOS (REAPROVEITADA) ---
+        serviceListContainer.addEventListener('scroll', () => {
+            if (state.isLoading || state.currentPage >= state.totalPages) return;
 
-        // Inicia o processo carregando os nós da raiz (Seções)
-        document.addEventListener('DOMContentLoaded', () => {
-            loadChildren(treeRoot, 'root');
+            const { scrollTop, scrollHeight, clientHeight } = serviceListContainer;
+            if (scrollHeight - scrollTop <= clientHeight + 100) { // Carrega quando estiver a 100px do fim
+                state.currentPage++;
+                fetchAndRenderServices();
+            }
         });
+
+        // Copie as funções `handleAccordionClick` (renomeada para `handlePriceAccordionClick`), 
+        // `renderStats`, e `renderDetailsTable` do seu arquivo index.html aqui.
+        // Elas funcionarão da mesma forma. Exemplo:
+        async function handlePriceAccordionClick(event) { /* ...código de index.html... */ }
+        function renderStats(contentElement, stats) { /* ...código de index.html... */ }
+        function renderDetailsTable(event) { /* ...código de index.html... */ }
+
+        // --- INICIALIZAÇÃO ---
+        document.addEventListener('DOMContentLoaded', () => {
+        console.log("[LOG Frontend] 0. Página carregada. Iniciando o carregamento da raiz da árvore.");
+        loadTreeChildren(treeRoot, 'root');
+    });
+
+    </script>
+    
+    <!-- Bloco de script duplicado para colar as funções de análise de preço -->
+    <script>
+        async function handlePriceAccordionClick(event) {
+            const accordionItem = event.currentTarget.closest('.accordion-item');
+            const content = accordionItem.querySelector('.accordion-content');
+            const icon = accordionItem.querySelector('.accordion-header span');
+            const serviceId = accordionItem.dataset.serviceId;
+            const isOpen = content.style.maxHeight;
+
+            if (isOpen) {
+                content.style.maxHeight = null;
+                icon.style.transform = 'rotate(0deg)';
+            } else {
+                icon.style.transform = 'rotate(45deg)';
+                if (!accordionItem.dataset.loaded) {
+                    content.innerHTML = `<p class="text-gray-400 italic py-4">Calculando estatísticas, isso pode levar um momento...</p>`;
+                    content.style.maxHeight = content.scrollHeight + "px";
+                    try {
+                        const response = await fetch(`/api/price_stats/${serviceId}`);
+                        if (!response.ok) throw new Error((await response.json()).error);
+                        const data = await response.json();
+                        accordionItem.dataset.statsData = JSON.stringify(data);
+                        accordionItem.dataset.loaded = "true";
+                        renderStats(content, data.stats);
+                    } catch (error) {
+                        content.innerHTML = `<p class="text-red-400 py-4">${error.message || 'Falha ao buscar dados de preço.'}</p>`;
+                    }
+                }
+                content.style.maxHeight = content.scrollHeight + "px";
+            }
+        }
+        function renderStats(contentElement, stats) {
+            contentElement.innerHTML = `
+                <div class="grid grid-cols-2 md:grid-cols-3 gap-4 border-t border-slate-700 pt-4">
+                    <div class="p-3 bg-slate-700 rounded-md"><p class="text-sm text-gray-400">Preço Médio</p><p class="text-xl font-bold">${stats.mean}</p></div>
+                    <div class="p-3 bg-slate-700 rounded-md"><p class="text-sm text-gray-400">Preço Mediano (Típico)</p><p class="text-xl font-bold">${stats.median}</p></div>
+                    <div class="p-3 bg-slate-700 rounded-md"><p class="text-sm text-gray-400">Nº de Compras</p><p class="text-xl font-bold">${stats.count}</p></div>
+                    <div class="p-3 bg-slate-900 rounded-md"><p class="text-sm text-gray-400">Limite Inferior (IQR)</p><p class="text-lg font-semibold">${stats.limit_inf}</p></div>
+                    <div class="p-3 bg-slate-900 rounded-md"><p class="text-sm text-gray-400">Limite Superior (IQR)</p><p class="text-lg font-semibold">${stats.limit_sup}</p></div>
+                </div>
+                <button class="show-details-btn mt-4 text-blue-400 hover:underline">Ver Mais Informações</button>
+                <div class="details-container mt-4"></div>
+            `;
+            contentElement.querySelector('.show-details-btn').addEventListener('click', renderDetailsTable);
+        }
+        function renderDetailsTable(event) {
+            const accordionItem = event.currentTarget.closest('.accordion-item');
+            const data = JSON.parse(accordionItem.dataset.statsData);
+            const container = accordionItem.querySelector('.details-container');
+            event.currentTarget.style.display = 'none';
+            const tableRows = data.details.map(d => {
+                let rowClass = '';
+                if (d.status === 'outlier_alto') { rowClass = 'outlier-alto'; }
+                else if (d.status === 'outlier_baixo') { rowClass = 'outlier-baixo'; }
+                return `
+                    <tr class="${rowClass}">
+                        <td class="border-b border-slate-700 p-2">${d.idCompra}</td><td class="border-b border-slate-700 p-2">${d.esfera}</td>
+                        <td class="border-b border-slate-700 p-2">${d.nomeOrgao}</td>
+                        <td class="border-b border-slate-700 p-2 text-right price-cell">${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(d.precoUnitario)}</td>
+                    </tr>`;
+            }).join('');
+            container.innerHTML = `
+                <div class="overflow-x-auto"><table class="w-full text-left text-sm">
+                    <thead><tr><th class="p-2">ID Compra</th><th class="p-2">Esfera</th><th class="p-2">Órgão</th><th class="p-2 text-right">Preço Unitário</th></tr></thead>
+                    <tbody>${tableRows}</tbody></table></div>`;
+            const content = accordionItem.querySelector('.accordion-content');
+            content.style.maxHeight = content.scrollHeight + "px";
+        }
     </script>
 </body>
 </html>
