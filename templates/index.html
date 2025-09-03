@@ -156,17 +156,28 @@
             const data = JSON.parse(accordionItem.dataset.statsData);
             const container = accordionItem.querySelector('.details-container');
             
-            // Esconde o botão para não clicar de novo
             event.currentTarget.style.display = 'none';
 
-            const tableRows = data.details.map(d => `
-                <tr class="${d.status}">
-                    <td class="border-b border-slate-700 p-2">${d.idCompra}</td>
-                    <td class="border-b border-slate-700 p-2">${d.esfera}</td>
-                    <td class="border-b border-slate-700 p-2">${d.nomeOrgao}</td>
-                    <td class="border-b border-slate-700 p-2 text-right price-cell">${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(d.precoUnitario)}</td>
-                </tr>
-            `).join('');
+            // --- LÓGICA DE RENDERIZAÇÃO CORRIGIDA ---
+            // A lógica anterior era boa, mas esta é mais explícita e garante
+            // que a classe 'outlier-alto' ou 'outlier-baixo' seja aplicada.
+            const tableRows = data.details.map(d => {
+                let rowClass = '';
+                if (d.status === 'outlier_alto') {
+                    rowClass = 'outlier-alto';
+                } else if (d.status === 'outlier_baixo') {
+                    rowClass = 'outlier-baixo';
+                }
+
+                return `
+                    <tr class="${rowClass}">
+                        <td class="border-b border-slate-700 p-2">${d.idCompra}</td>
+                        <td class="border-b border-slate-700 p-2">${d.esfera}</td>
+                        <td class="border-b border-slate-700 p-2">${d.nomeOrgao}</td>
+                        <td class="border-b border-slate-700 p-2 text-right price-cell">${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(d.precoUnitario)}</td>
+                    </tr>
+                `;
+            }).join('');
 
             container.innerHTML = `
                 <div class="overflow-x-auto">
@@ -183,7 +194,7 @@
                     </table>
                 </div>
             `;
-            // Reajusta a altura do acordeão após adicionar a tabela
+            
             const content = accordionItem.querySelector('.accordion-content');
             content.style.maxHeight = content.scrollHeight + "px";
         }
