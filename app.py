@@ -225,5 +225,100 @@ def get_children():
     children.sort(key=lambda x: x['type'] == 'servico')
     return jsonify(children)
 
+@app.route('/inspect')
+def inspect_page():
+    """Renderiza a página da ferramenta de inspeção."""
+    return render_template('inspect.html')
+
+@app.route('/api/inspect')
+def inspect_api_item():
+    """
+    Recebe um tipo e ID, chama a API externa e retorna o resultado.
+    Exemplo: /api/inspect?type=grupo&id=541
+    """
+    item_type = request.args.get('type')
+    item_id = request.args.get('id')
+
+    if not item_type or not item_id:
+        return jsonify({"error": "Tipo e ID são obrigatórios."}), 400
+
+    # Mapeia o tipo do item para o endpoint e o nome do parâmetro da API
+    endpoint_map = {
+        'secao': ('/modulo-servico/1_consultarSecaoServico', 'codigoSecao'),
+        'divisao': ('/modulo-servico/2_consultarDivisaoServico', 'codigoDivisao'),
+        'grupo': ('/modulo-servico/3_consultarGrupoServico', 'codigoGrupo'),
+        'classe': ('/modulo-servico/4_consultarClasseServico', 'codigoClasse'),
+        'subclasse': ('/modulo-servico/5_consultarSubClasseServico', 'codigoSubclasse'),
+        'servico': ('/modulo-servico/6_consultarItemServico', 'codigoServico')
+    }
+
+    if item_type not in endpoint_map:
+        return jsonify({"error": "Tipo de item inválido."}), 400
+
+    endpoint, param_name = endpoint_map[item_type]
+    params = {param_name: item_id}
+    
+    # Para todos os tipos, exceto secao, pedimos os itens ativos
+    if item_type != 'secao':
+        status_param = f"status{item_type.capitalize()}"
+        if item_type == 'servico': status_param = "statusServico" # Exceção para serviço
+        params[status_param] = True
+
+    data = api_get_prices(endpoint, params) # Reutilizando nossa função de chamada de API
+    
+    if data and data.get('resultado'):
+        # Retorna o primeiro item encontrado, que é o que queremos
+        return jsonify(data['resultado'][0])
+    else:
+        return jsonify({"error": f"Nenhum item do tipo '{item_type}' encontrado com o ID '{item_id}'."}), 404
+
+@app.route('/api/add_item', methods=['POST'])
+def add_item_to_db():
+    """Recebe os dados de um item inspecionado e salva no banco de dados, incluindo a data de atualização."""
+    data = request.json
+    item_type = data.get('type')
+    item_data = data.get('itemData')
+    update_time = item_data.get('dataHoraAtualizacao') # Pega a data do payload
+
+    if not item_type or not item_data or not update_time:
+        return jsonify({"success": False, "message": "Dados incompletos."}), 400
+
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    
+    try:
+        # Usamos INSERT OR REPLACE para inserir ou atualizar o registro se ele já existir
+        if item_type == 'secao':
+            cursor.execute("INSERT OR REPLACE INTO secoes (id, nome, data_atualizacao) VALUES (?, ?, ?)", 
+                           (item_data['codigoSecao'], item_data['nomeSecao'], update_time))
+        elif item_type == 'divisao':
+            cursor.execute("INSERT OR REPLACE INTO divisoes (id, nome, secao_id, data_atualizacao) VALUES (?, ?, ?, ?)", 
+                           (item_data['codigoDivisao'], item_data['nomeDivisao'], item_data['codigoSecao'], update_time))
+        elif item_type == 'grupo':
+            cursor.execute("INSERT OR REPLACE INTO grupos (id, nome, divisao_id, data_atualizacao) VALUES (?, ?, ?, ?)", 
+                           (item_data['codigoGrupo'], item_data['nomeGrupo'], item_data['codigoDivisao'], update_time))
+        elif item_type == 'classe':
+             cursor.execute("INSERT OR REPLACE INTO classes (id, nome, grupo_id, data_atualizacao) VALUES (?, ?, ?, ?)", 
+                           (item_data['codigoClasse'], item_data['nomeClasse'], item_data['codigoGrupo'], update_time))
+        elif item_type == 'subclasse':
+            cursor.execute("INSERT OR REPLACE INTO subclasses (id, nome, classe_id, data_atualizacao) VALUES (?, ?, ?, ?)", 
+                           (item_data['codigoSubclasse'], item_data['nomeSubclasse'], item_data['codigoClasse'], update_time))
+        elif item_type == 'servico':
+             cursor.execute("INSERT OR REPLACE INTO servicos (id, nome, secao_id, divisao_id, grupo_id, classe_id, subclasse_id, data_atualizacao) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", 
+                           (item_data['codigoServico'], item_data['nomeServico'], item_data.get('codigoSecao'), item_data.get('codigoDivisao'), 
+                            item_data.get('codigoGrupo'), item_data.get('codigoClasse'), item_data.get('codigoSubclasse'), update_time))
+        else:
+            return jsonify({"success": False, "message": "Tipo de item desconhecido."}), 400
+        
+        conn.commit()
+        message = f"Item '{item_type.capitalize()}' com ID {list(item_data.values())[0]} foi salvo com sucesso!"
+        return jsonify({"success": True, "message": message})
+
+    except Exception as e:
+        conn.rollback()
+        return jsonify({"success": False, "message": f"Erro ao salvar no banco: {e}"}), 500
+    finally:
+        conn.close()
+
 if __name__ == '__main__':
     app.run(debug=True)
